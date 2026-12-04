@@ -53,6 +53,37 @@ def route_map(stops, order, geometry):
     return trip
 
 
+def route_chart(stops, order, geometry):
+    """Yol geometrisini harita karoları veya harici JavaScript olmadan çiz."""
+    road = pd.DataFrame([
+        (segment, vertex, longitude, latitude)
+        for segment, coordinates in enumerate(geometry["coordinates"])
+        for vertex, (longitude, latitude) in enumerate(coordinates)
+    ], columns=["Etap", "Nokta", "Boylam", "Enlem"])
+    visits = pd.DataFrame([
+        (str(step) if step else "D", stop.name, stop.address, stop.longitude, stop.latitude)
+        for step, index in enumerate(order[:-1])
+        for stop in [stops[index]]
+    ], columns=["Sıra", "Durak", "Adres", "Boylam", "Enlem"])
+
+    position = {
+        "x": alt.X("Boylam:Q", scale=alt.Scale(zero=False, padding=24), axis=alt.Axis(format=".3f")),
+        "y": alt.Y("Enlem:Q", scale=alt.Scale(zero=False, padding=24), axis=alt.Axis(format=".3f")),
+    }
+    line = alt.Chart(road).mark_line(color=GREEN, strokeWidth=3).encode(
+        **position, detail="Etap:N", order="Nokta:Q",
+    )
+    markers = alt.Chart(visits).encode(
+        **position,
+        tooltip=["Sıra:N", "Durak:N", "Adres:N"],
+    )
+    dots = markers.mark_circle(size=292, opacity=1, stroke="white", strokeWidth=1.5).encode(
+        color=alt.condition(alt.datum["Sıra"] == "D", alt.value(DARK), alt.value(GREEN)),
+    )
+    labels = markers.mark_text(color="white", fontSize=9, fontWeight="bold").encode(text="Sıra:N")
+    return (line + dots + labels).properties(height=403).interactive().configure_view(strokeWidth=0)
+
+
 def convergence_chart(history):
     progress = pd.DataFrame({
         "İterasyon": list(range(1, len(history) + 1)),

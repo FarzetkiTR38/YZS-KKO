@@ -13,10 +13,10 @@ from core.ant_algorithm import ACOParameters
 from core.google_maps import MapsError, driving_matrix, resolve_stops, route_map_url
 from core.matrix_utils import load_sample, route_rows
 from core.route_plan import plan_route
-from visual.plotting import convergence_chart, maps_marker, route_map
+from visual.plotting import convergence_chart, maps_marker, route_chart, route_map
 
 
-SAMPLE = "OpenStreetMap / OSRM örneği"
+SAMPLE = "OpenStreetMap / OSRM"
 LIVE = "Google Maps API"
 
 st.set_page_config(page_title="Muratpaşa kargo rotası", page_icon="📦", layout="wide")
@@ -85,9 +85,13 @@ def render_route(result):
     else:
         map_tour = result["map_tour"]
         if tuple(map_tour["order"]) == tour.order:
-            trip = route_map(stops, tour.order, map_tour["geometry"])
-            st.iframe(trip.get_root().render(), height=490, alt="Depo ve 20 teslimat durağı")
-            st.caption("D depoyu gösterir. Adresi görmek için haritadaki işaretlerden birini seç.")
+            geometry = map_tour["geometry"]
+            if st.toggle("Sokak haritasını göster", help="OpenStreetMap arka planı internet bağlantısı kullanır."):
+                trip = route_map(stops, tour.order, geometry)
+                st.iframe(trip.get_root().render(), height=450, alt="Depo ve 20 teslimat durağı")
+            else:
+                st.altair_chart(route_chart(stops, tour.order, geometry), width="stretch")
+            st.caption("D depoyu, numaralar ziyaret sırasını gösterir.")
         else:
             st.info("Bu turun yol geometrisi yerel örnekte bulunmuyor.")
     if result["map_distance"] is not None and abs(result["map_distance"] - tour.meters) >= 1:
@@ -98,10 +102,13 @@ defaults = ACOParameters()
 if "route_result" not in st.session_state:
     st.session_state.route_result = local_result(defaults)
 
+key = google_api_key("GOOGLE_MAPS_API_KEY")
+browser_key = google_api_key("GOOGLE_MAPS_BROWSER_KEY")
+
 with st.sidebar:
     st.header("Rota ayarları")
     with st.form("route_settings", border=False):
-        source = st.selectbox("Veri kaynağı", [SAMPLE, LIVE])
+        source = st.selectbox("Veri kaynağı", [SAMPLE, LIVE]) if key and browser_key else SAMPLE
         ants = st.number_input("Karınca sayısı", min_value=1, max_value=100, value=defaults.ants)
         iterations = st.number_input("İterasyon sayısı", min_value=1, max_value=500, value=defaults.iterations)
         st.markdown("**Algoritma parametreleri**")
@@ -110,7 +117,7 @@ with st.sidebar:
         evaporation = st.slider("Buharlaşma oranı (ρ)", 0.05, 0.95, defaults.evaporation, 0.05)
         seed = st.number_input("Rastgelelik tohumu", min_value=0, max_value=2_147_483_647, value=defaults.seed)
         submitted = st.form_submit_button("Rotayı hesapla", type="primary", width="stretch")
-    st.caption("Google Maps modu için yerel API anahtarı gerekir.")
+
 
 st.markdown(
     """<style>
@@ -131,12 +138,6 @@ if submitted:
     try:
         with st.spinner("Rota hesaplanıyor…"):
             if source == LIVE:
-                key = google_api_key("GOOGLE_MAPS_API_KEY")
-                if not key:
-                    raise MapsError("Google Maps için GOOGLE_MAPS_API_KEY tanımlanmalı. Kurulum README'de açıklanıyor.")
-                browser_key = google_api_key("GOOGLE_MAPS_BROWSER_KEY")
-                if not browser_key:
-                    raise MapsError("Harita için GOOGLE_MAPS_BROWSER_KEY tanımlanmalı. Kurulum README'de açıklanıyor.")
                 st.session_state.route_result = live_plan(parameters, key, browser_key)
             else:
                 st.session_state.route_result = local_result(parameters)
